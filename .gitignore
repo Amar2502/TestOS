@@ -1,0 +1,27 @@
+# Build output directory
+build/
+
+# Compiled objects and binaries
+*.o
+*.bin
+*.elf
+*.iso
+*.img
+*.map
+
+# Editor & IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Documentations
+docs/
+
+
