@@ -12,6 +12,8 @@ KERNEL    := $(BUILD_DIR)/kernel.bin
 
 ASM_SRCS := src/boot/boot.asm src/cpu/interrupts.asm
 C_SRCS   := src/kernel/main.c \
+            src/kernel/shell.c \
+            src/common/string.c \
             src/cpu/gdt.c \
             src/cpu/idt.c \
             src/cpu/pic.c \

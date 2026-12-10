@@ -8,6 +8,11 @@ static inline void outb(uint16_t port, uint8_t val) {
 	__asm__ volatile ("outb %b0, %w1" : : "a"(val), "Nd"(port));
 }
 
+/* Write a 16-bit word to an x86 I/O port */
+static inline void outw(uint16_t port, uint16_t val) {
+	__asm__ volatile ("outw %w0, %w1" : : "a"(val), "Nd"(port));
+}
+
 /* Read an 8-bit byte from an x86 I/O port */
 static inline uint8_t inb(uint16_t port) {
 	uint8_t ret;

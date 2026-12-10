@@ -1,6 +1,4 @@
 #include "drivers/keyboard.h"
-#include "drivers/timer.h"
-#include "drivers/vga.h"
 #include "cpu/idt.h"
 #include "cpu/pic.h"
 #include "common/io.h"
@@ -8,18 +6,26 @@
 
 #define KBD_DATA_PORT     0x60
 #define KBD_STATUS_PORT   0x64
+#define KBD_BUFFER_SIZE   256
 
+#define SC_LCTRL_PRESS    0x1D
+#define SC_LCTRL_RELEASE  0x9D
 #define SC_LSHIFT_PRESS   0x2A
 #define SC_RSHIFT_PRESS   0x36
 #define SC_LSHIFT_RELEASE 0xAA
 #define SC_RSHIFT_RELEASE 0xB6
 #define SC_CAPSLOCK       0x3A
-#define SC_F1             0x3B
 #define SC_EXTENDED       0xE0
 
 static int shift_held    = 0;
+static int ctrl_held     = 0;
 static int caps_lock     = 0;
 static int extended_code = 0;
+
+/* Producer-consumer circular ring buffer (IRQ1 writes to head, shell reads from tail) */
+static volatile char    key_buffer[KBD_BUFFER_SIZE];
+static volatile uint8_t key_head = 0;
+static volatile uint8_t key_tail = 0;
 
 static const char scancode_to_ascii[128] = {
 	0,   27,  '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '\b',
@@ -44,6 +50,14 @@ static const char scancode_to_ascii_shift[128] = {
 	'7', '8', '9', '-', '4', '5', '6', '+', '1', '2', '3', '0', '.',
 	0, 0, 0, 0, 0
 };
+
+static void buffer_push(char c) {
+	uint8_t next_head = (uint8_t)(key_head + 1);
+	if (next_head != key_tail) {
+		key_buffer[key_head] = c;
+		key_head = next_head;
+	}
+}
 
 static char apply_caps_lock(char c, int use_upper) {
 	if (c >= 'a' && c <= 'z' && use_upper) {
@@ -77,6 +91,15 @@ static void keyboard_callback(registers_t* regs) {
 		return;
 	}
 
+	if (scancode == SC_LCTRL_PRESS) {
+		ctrl_held = 1;
+		return;
+	}
+	if (scancode == SC_LCTRL_RELEASE) {
+		ctrl_held = 0;
+		return;
+	}
+
 	if (scancode & 0x80) {
 		return;
 	}
@@ -86,27 +109,20 @@ static void keyboard_callback(registers_t* regs) {
 		return;
 	}
 
-	if (scancode == SC_F1) {
-		vga_write_color("\n[PIT] Uptime: ", VGA_COLOR_LIGHT_CYAN, VGA_COLOR_BLACK);
-		vga_write_dec((int)timer_get_seconds());
-		vga_write("s (");
-		vga_write_dec((int)timer_get_ticks());
-		vga_write(" ticks @ 100Hz)\nTestOS> ");
-		return;
-	}
-
 	if (scancode < 128) {
 		char ch = shift_held ? scancode_to_ascii_shift[scancode]
 		                     : scancode_to_ascii[scancode];
 		if (ch != 0) {
+			/* Support Ctrl+L (0x0C) to clear screen */
+			if (ctrl_held && (ch == 'l' || ch == 'L')) {
+				buffer_push('\x0C');
+				return;
+			}
 			if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
 				int use_upper = shift_held ^ caps_lock;
 				ch = apply_caps_lock(ch, use_upper);
 			}
-			vga_putchar(ch);
-			if (ch == '\n') {
-				vga_write("TestOS> ");
-			}
+			buffer_push(ch);
 		}
 	}
 }
@@ -116,6 +132,22 @@ void keyboard_init(void) {
 		(void)inb(KBD_DATA_PORT);
 	}
 
+	key_head = 0;
+	key_tail = 0;
+
 	idt_register_irq_handler(1, keyboard_callback);
 	pic_clear_mask(1);
+}
+
+int keyboard_has_char(void) {
+	return key_head != key_tail;
+}
+
+char keyboard_getchar(void) {
+	if (key_head == key_tail) {
+		return 0;
+	}
+	char ch = key_buffer[key_tail];
+	key_tail = (uint8_t)(key_tail + 1);
+	return ch;
 }
